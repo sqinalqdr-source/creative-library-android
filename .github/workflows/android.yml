@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
   push:
     branches: [ main ]
+    paths:
+      - '**'
 
 permissions:
   contents: read
@@ -21,29 +23,42 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle 8.9
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Extract Android project archive
+      - name: Locate or extract Android project
+        shell: bash
         run: |
-          unzip -o CreativeLibraryAndroid_Source_FIXED.zip -d extracted
-          SETTINGS_FILE=$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)
-          if [ -z "$SETTINGS_FILE" ]; then
-            echo "Could not find settings.gradle or settings.gradle.kts in the ZIP archive"
-            exit 1
+          set -euo pipefail
+          if find . -maxdepth 4 -type f \( -name settings.gradle -o -name settings.gradle.kts \) | grep -q .; then
+            SETTINGS_FILE=$(find . -maxdepth 4 -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)
+          else
+            ZIP_FILE=""
+            for candidate in CreativeLibraryAndroid_Source_FIXED.zip CreativeLibraryAndroid_Source.zip; do
+              if [ -f "$candidate" ]; then ZIP_FILE="$candidate"; break; fi
+            done
+            if [ -z "$ZIP_FILE" ]; then
+              echo "No Android project found. Upload CreativeLibraryAndroid_Source_FIXED.zip to repository root."
+              exit 1
+            fi
+            mkdir -p extracted
+            unzip -o "$ZIP_FILE" -d extracted
+            SETTINGS_FILE=$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)
           fi
+          if [ -z "${SETTINGS_FILE:-}" ]; then echo "Gradle settings file not found"; exit 1; fi
           echo "PROJECT_ROOT=$(dirname "$SETTINGS_FILE")" >> "$GITHUB_ENV"
+          echo "Using project: $(dirname "$SETTINGS_FILE")"
 
       - name: Build debug APK
         run: |
           cd "$PROJECT_ROOT"
-          gradle --no-daemon assembleDebug
+          gradle --no-daemon --stacktrace assembleDebug
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Creative-Library-APK
           path: '**/build/outputs/apk/debug/*.apk'
-          if-no-files-found: 
+          if-no-files-found: error
