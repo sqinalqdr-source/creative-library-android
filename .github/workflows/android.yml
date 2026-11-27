@@ -1,0 +1,33 @@
+name: Android APK Build
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Extract project archive
+        run: |
+          unzip -o CreativeLibraryAndroid_Source.zip -d extracted
+          find extracted -type f -name settings.gradle -o -name settings.gradle.kts
+      - name: Build APK
+        run: |
+          ROOT=$(dirname "$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) | head -n 1)")
+          if [ -z "$ROOT" ]; then echo 'Gradle project not found'; exit 1; fi
+          cd "$ROOT"
+          if [ -f ./gradlew ]; then chmod +x ./gradlew; ./gradlew assembleDebug
+          else echo 'Gradle wrapper missing'; exit 1; fi
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Creative-Library-APK
+          path: '**/build/outputs/apk/debug/*.apk'
+          if-no-files-found: error
